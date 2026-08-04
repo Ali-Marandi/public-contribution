@@ -7,93 +7,97 @@ import json
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
                              QPushButton, QLabel, QLineEdit, QGridLayout, QFrame, 
                              QProgressBar, QScrollArea, QMessageBox, QTabWidget, QSpinBox, 
-                             QGraphicsDropShadowEffect, QFileDialog)
+                             QGraphicsDropShadowEffect, QFileDialog, QOpenGLWidget)
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize, QPropertyAnimation, QEasingCurve, QRect
 from PyQt6.QtGui import QColor, QPalette, QFont, QIcon, QPixmap, QPainter, QPixmap
 
 # --- Stylesheet (Enhanced for Enterprise) ---
-ULTRA_GLASS_STYLE = """
+AURORA_MASTERPIECE_STYLE = """
 QMainWindow {
-    background-color: #010409;
+    background: qlineargradient(spread:pad, x1:0, y1:0, x2:1, y2:1, 
+                                stop:0 #0d0221, stop:0.5 #0f0c29, stop:1 #000000);
 }
 QWidget {
     background-color: transparent;
-    color: #e6edf3;
-    font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+    color: #f0f6fc;
+    font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
     font-size: 14px;
 }
 QPushButton {
-    background-color: rgba(33, 38, 45, 0.7);
-    border: 1px solid rgba(48, 54, 61, 0.8);
-    border-radius: 12px;
-    padding: 12px 24px;
-    color: #e6edf3;
-    font-weight: 600;
-    backdrop-filter: blur(10px);
+    background-color: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    padding: 14px 28px;
+    color: #f0f6fc;
+    font-weight: 700;
+    backdrop-filter: blur(20px);
 }
 QPushButton:hover {
-    background-color: rgba(48, 54, 61, 0.9);
-    border-color: #58a6ff;
-    transform: translateY(-1px);
+    background-color: rgba(255, 255, 255, 0.1);
+    border-color: #79c0ff;
+    box-shadow: 0 0 20px rgba(121, 192, 255, 0.3);
 }
 QPushButton#primaryButton {
-    background: linear-gradient(135deg, #238636 0%, #2ea043 100%);
-    background-color: #238636;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #3fb950, stop:1 #2ea043);
     border: none;
     color: #ffffff;
-    box-shadow: 0 4px 15px rgba(35, 134, 54, 0.4);
+    box-shadow: 0 8px 25px rgba(63, 185, 80, 0.4);
 }
 QPushButton#primaryButton:hover {
-    background-color: #2ea043;
-    box-shadow: 0 6px 20px rgba(46, 160, 67, 0.5);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #44cf5a, stop:1 #35b54d);
+    box-shadow: 0 12px 35px rgba(63, 185, 80, 0.6);
 }
 QLineEdit {
-    background-color: rgba(13, 17, 23, 0.8);
-    border: 1px solid rgba(48, 54, 61, 0.8);
-    border-radius: 10px;
-    padding: 10px;
-    color: #e6edf3;
-    backdrop-filter: blur(5px);
+    background-color: rgba(0, 0, 0, 0.4);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 12px;
+    color: #f0f6fc;
+    backdrop-filter: blur(10px);
 }
 QProgressBar {
-    border: 1px solid rgba(48, 54, 61, 0.8);
-    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
     text-align: center;
-    background-color: rgba(22, 27, 34, 0.6);
-    height: 24px;
+    background-color: rgba(0, 0, 0, 0.3);
+    height: 30px;
+    font-weight: bold;
 }
 QProgressBar::chunk {
-    background: linear-gradient(90deg, #238636, #39d353);
-    border-radius: 9px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #3fb950, stop:1 #a2ed93);
+    border-radius: 11px;
 }
 QFrame#gridCell {
-    border-radius: 4px;
-    background-color: rgba(22, 27, 34, 0.8);
-    border: 1px solid rgba(48, 54, 61, 0.5);
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.05);
 }
 QFrame#gridCell:hover {
-    border: 1.5px solid #58a6ff;
-    background-color: rgba(48, 54, 61, 0.9);
+    background-color: rgba(255, 255, 255, 0.1);
+    border: 1.5px solid #79c0ff;
+    box-shadow: 0 0 10px rgba(121, 192, 255, 0.5);
 }
 QTabWidget::pane {
-    border: 1px solid rgba(48, 54, 61, 0.8);
-    border-radius: 15px;
-    background-color: rgba(13, 17, 23, 0.4);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 20px;
+    background-color: rgba(0, 0, 0, 0.2);
+    margin-top: -1px;
 }
 QTabBar::tab {
-    background: rgba(22, 27, 34, 0.6);
-    border: 1px solid rgba(48, 54, 61, 0.8);
-    border-top-left-radius: 12px;
-    border-top-right-radius: 12px;
-    padding: 12px 20px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-top-left-radius: 16px;
+    border-top-right-radius: 16px;
+    padding: 15px 25px;
     color: #8b949e;
-    margin-right: 4px;
+    margin-right: 6px;
+    font-weight: 600;
 }
 QTabBar::tab:selected {
-    background: rgba(13, 17, 23, 0.8);
+    background: rgba(255, 255, 255, 0.08);
     border-bottom-color: transparent;
-    color: #58a6ff;
-    font-weight: bold;
+    color: #79c0ff;
+    font-weight: 800;
 }
 """
 QPushButton:pressed {
@@ -418,7 +422,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Public Contribution Pro - Enterprise Edition")
         self.setMinimumSize(1200, 700) # Larger window
-        self.setStyleSheet(ULTRA_GLASS_STYLE)
+        self.setStyleSheet(AURORA_MASTERPIECE_STYLE)
         
         self.cells = []
         self.init_ui()
@@ -572,7 +576,36 @@ class MainWindow(QMainWindow):
         ai_layout.addStretch()
         tabs.addTab(ai_tab, "AI Designer")
 
-        # Tab 7: Settings & Execution
+        # Tab 7: 3D Universe (Masterpiece Feature)
+        three_d_tab = QWidget()
+        three_d_layout = QVBoxLayout(three_d_tab)
+        three_d_layout.addWidget(QLabel("Explore your contributions in a stunning 3D universe!"))
+        
+        from three_d_engine import ThreeDContributionWidget
+        self.three_d_widget = ThreeDContributionWidget()
+        three_d_layout.addWidget(self.three_d_widget)
+        
+        three_d_layout.addStretch()
+        tabs.addTab(three_d_tab, "3D Universe")
+
+        # Tab 8: Artistic Studio (Masterpiece Feature)
+        art_tab = QWidget()
+        art_layout = QVBoxLayout(art_tab)
+        art_layout.addWidget(QLabel("Creative AI Masterpiece Studio (Powered by DALL-E 3):"))
+        
+        self.art_prompt_input = QLineEdit()
+        self.art_prompt_input.setPlaceholderText("Enter a creative vision (e.g., 'A cyberpunk city', 'Van Gogh's Starry Night')")
+        art_layout.addWidget(self.art_prompt_input)
+        
+        art_gen_btn = QPushButton("Create Masterpiece 🎨")
+        art_gen_btn.setObjectName("primaryButton")
+        art_gen_btn.clicked.connect(self.generate_artistic_masterpiece)
+        art_layout.addWidget(art_gen_btn)
+        
+        art_layout.addStretch()
+        tabs.addTab(art_tab, "Artistic Studio")
+
+        # Tab 9: Settings & Execution
         settings_tab = QWidget()
         settings_layout = QVBoxLayout(settings_tab)
 
@@ -711,6 +744,34 @@ class MainWindow(QMainWindow):
         else:
             self.status_label.setText("AI generation failed.")
             QMessageBox.critical(self, "Error", "AI failed to generate a pattern. Check your API key or prompt.")
+
+    def generate_artistic_masterpiece(self):
+        prompt = self.art_prompt_input.text()
+        api_key = self.openai_key_input.text()
+        
+        if not prompt or not api_key:
+            QMessageBox.warning(self, "Error", "Please provide both a prompt and an OpenAI API Key.")
+            return
+            
+        self.status_label.setText("DALL-E 3 is painting your vision...")
+        from creative_ai import CreativeAISuite
+        suite = CreativeAISuite(api_key)
+        grid = suite.generate_artistic_pattern(prompt)
+        
+        if grid is not None:
+            self.clear_grid()
+            for row in range(7):
+                for col in range(53):
+                    if grid[row, col] > 0:
+                        idx = row + col * 7
+                        if idx < len(self.cells):
+                            self.cells[idx].selected = True
+            self.update_live_preview()
+            self.status_label.setText("Artistic masterpiece created!")
+            QMessageBox.information(self, "Success", "DALL-E 3 has created your masterpiece!")
+        else:
+            self.status_label.setText("Artistic creation failed.")
+            QMessageBox.critical(self, "Error", "Failed to create artistic masterpiece.")
 
     def render_text(self):
         text = self.text_input_pattern.text().upper()
