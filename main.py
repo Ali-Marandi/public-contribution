@@ -5,12 +5,13 @@ import random
 import subprocess
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
                              QPushButton, QLabel, QLineEdit, QGridLayout, QFrame, 
-                             QProgressBar, QScrollArea, QMessageBox, QTabWidget, QSpinBox)
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize
-from PyQt6.QtGui import QColor, QPalette, QFont, QIcon
+                             QProgressBar, QScrollArea, QMessageBox, QTabWidget, QSpinBox, 
+                             QGraphicsDropShadowEffect)
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize, QPropertyAnimation, QEasingCurve, QRect
+from PyQt6.QtGui import QColor, QPalette, QFont, QIcon, QPixmap, QPainter, QPixmap
 
-# --- Stylesheet ---
-DARK_STYLE = """
+# --- Stylesheet (Enhanced for Enterprise) ---
+ENTERPRISE_DARK_STYLE = """
 QMainWindow {
     background-color: #0d1117;
 }
@@ -18,17 +19,25 @@ QWidget {
     background-color: #0d1117;
     color: #c9d1d9;
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    font-size: 14px;
 }
 QPushButton {
     background-color: #21262d;
     border: 1px solid #30363d;
-    border-radius: 6px;
-    padding: 8px 16px;
+    border-radius: 8px;
+    padding: 10px 20px;
     color: #c9d1d9;
+    font-weight: 500;
+    transition: all 0.2s ease-in-out;
 }
 QPushButton:hover {
     background-color: #30363d;
     border-color: #8b949e;
+    transform: scale(1.02);
+}
+QPushButton:pressed {
+    background-color: #161b22;
+    border-color: #58a6ff;
 }
 QPushButton#primaryButton {
     background-color: #238636;
@@ -39,56 +48,107 @@ QPushButton#primaryButton:hover {
     background-color: #2ea043;
 }
 QLineEdit {
-    background-color: #0d1117;
+    background-color: #161b22;
     border: 1px solid #30363d;
-    border-radius: 6px;
-    padding: 6px;
+    border-radius: 8px;
+    padding: 8px;
     color: #c9d1d9;
+    selection-background-color: #238636;
 }
 QProgressBar {
     border: 1px solid #30363d;
-    border-radius: 6px;
+    border-radius: 8px;
     text-align: center;
     background-color: #161b22;
+    height: 20px;
 }
 QProgressBar::chunk {
     background-color: #238636;
+    border-radius: 7px;
 }
 QFrame#gridCell {
-    border-radius: 2px;
+    border-radius: 3px;
+    background-color: #161b22;
+    border: 0.5px solid #30363d;
+}
+QFrame#gridCell:hover {
+    border: 1px solid #58a6ff;
 }
 QScrollArea {
     border: none;
 }
 QTabWidget::pane {
     border: 1px solid #30363d;
-    top: -1px;
+    border-radius: 8px;
+    background-color: #0d1117;
 }
 QTabBar::tab {
     background: #161b22;
     border: 1px solid #30363d;
-    padding: 8px 12px;
-    border-top-left-radius: 6px;
-    border-top-right-radius: 6px;
+    border-bottom-color: #161b22; /* hide border between tab and pane */
+    border-top-left-radius: 8px;
+    border-top-right-radius: 8px;
+    padding: 10px 15px;
+    color: #8b949e;
+    font-weight: 500;
 }
 QTabBar::tab:selected {
     background: #0d1117;
-    border-bottom-color: #0d1117;
+    border-color: #30363d;
+    border-bottom-color: #0d1117; /* make selected tab look connected to the pane */
+    color: #c9d1d9;
+}
+QTabBar::tab:hover {
+    color: #58a6ff;
+}
+QLabel#headerLabel {
+    color: #58a6ff;
+    margin-bottom: 15px;
+    padding-bottom: 5px;
+    border-bottom: 2px solid #238636;
+}
+QSpinBox {
+    background-color: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 5px;
+    color: #c9d1d9;
+}
+QSpinBox::up-button, QSpinBox::down-button {
+    width: 20px;
+    border: none;
+    background-color: #21262d;
+    border-radius: 4px;
+}
+QSpinBox::up-arrow, QSpinBox::down-arrow {
+    image: url(arrow_up.png); /* Placeholder for custom arrows */
+    width: 10px;
+    height: 10px;
+}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {
+    background-color: #30363d;
 }
 """
 
-# --- Logic Thread ---
+# --- Logic Thread (Enhanced) ---
 class CommitWorker(QThread):
     progress = pyqtSignal(int)
     status = pyqtSignal(str)
     finished = pyqtSignal(bool, str)
+    preview_update = pyqtSignal(list) # Signal to update live preview
 
-    def __init__(self, token, repo_url, selected_dates, commits_per_day):
+    def __init__(self, token, repo_url, selected_dates, commits_per_day, smart_density_logic=False):
         super().__init__()
         self.token = token
         self.repo_url = repo_url
         self.selected_dates = selected_dates
         self.commits_per_day = commits_per_day
+        self.smart_density_logic = smart_density_logic
+        self._is_running = True
+
+    def requestInterruption(self):
+        self._is_running = False
+        super().requestInterruption()
 
     def run(self):
         try:
@@ -117,31 +177,61 @@ class CommitWorker(QThread):
             current_commit = 0
 
             for date_str in self.selected_dates:
-                for i in range(self.commits_per_day):
-                    if self.isInterruptionRequested():
+                if not self._is_running: # Check for interruption
+                    self.finished.emit(False, "Process cancelled.")
+                    return
+
+                num_commits = self.commits_per_day
+                if self.smart_density_logic:
+                    date_obj = datetime.datetime.strptime(date_str, "%Y-%m-%d")
+                    weekday = date_obj.weekday()
+                    
+                    # More sophisticated smart density: Gaussian distribution around average
+                    # Weekdays (Monday-Friday)
+                    if weekday < 5:
+                        mean_commits = self.commits_per_day * 1.1 # Slightly more on weekdays
+                        std_dev = self.commits_per_day * 0.2
+                    # Weekends (Saturday-Sunday)
+                    else:
+                        mean_commits = self.commits_per_day * 0.4 # Significantly less on weekends
+                        std_dev = self.commits_per_day * 0.1
+                    
+                    num_commits = int(random.gauss(mean_commits, std_dev))
+                    num_commits = max(1, min(num_commits, self.commits_per_day * 2)) # Cap commits to prevent extremes
+
+                    # Random time within working hours (9 AM - 8 PM) with slight bias
+                    hour = int(random.gauss(14, 3)) # Peak around 2 PM
+                    hour = max(9, min(hour, 20))
+                    minute = random.randint(0, 59)
+                    second = random.randint(0, 59)
+                    commit_datetime_str = f"{date_str} {hour:02d}:{minute:02d}:{second:02d}"
+
+                for i in range(num_commits):
+                    if not self._is_running: # Check for interruption
                         self.finished.emit(False, "Process cancelled.")
                         return
 
-                    # Random time
-                    hour = random.randint(9, 20)
-                    minute = random.randint(0, 59)
-                    second = random.randint(0, 59)
-                    date_obj = f"{date_str} {hour:02d}:{minute:02d}:{second:02d}"
+                    # If smart density is off, use simple random time
+                    if not self.smart_density_logic:
+                        hour = random.randint(9, 20)
+                        minute = random.randint(0, 59)
+                        second = random.randint(0, 59)
+                        commit_datetime_str = f"{date_str} {hour:02d}:{minute:02d}:{second:02d}"
                     
                     with open("contribution.txt", "a") as f:
-                        f.write(f"Commit on {date_obj}\n")
+                        f.write(f"Commit on {commit_datetime_str}\n")
                     
                     subprocess.run(["git", "add", "."], check=True)
                     env = os.environ.copy()
-                    env["GIT_AUTHOR_DATE"] = date_obj
-                    env["GIT_COMMITTER_DATE"] = date_obj
+                    env["GIT_AUTHOR_DATE"] = commit_datetime_str
+                    env["GIT_COMMITTER_DATE"] = commit_datetime_str
                     
                     subprocess.run(["git", "commit", "-m", f"Contribution on {date_str}"], 
                                    env=env, check=True, capture_output=True)
                     
                     current_commit += 1
                     self.progress.emit(int((current_commit / total_commits) * 100))
-                    self.status.emit(f"Committing: {date_str} ({i+1}/{self.commits_per_day})")
+                    self.status.emit(f"Committing: {date_str} ({i+1}/{num_commits})")
 
             self.status.emit("Pushing to GitHub...")
             # Check if main branch exists, if not use master
@@ -158,31 +248,108 @@ class CommitWorker(QThread):
         finally:
             os.chdir("..")
 
-# --- UI Components ---
+# --- UI Components (Enhanced) ---
 class GridCell(QFrame):
     def __init__(self, date_str, parent=None):
         super().__init__(parent)
         self.setObjectName("gridCell")
         self.date_str = date_str
-        self.selected = False
-        self.setFixedSize(15, 15)
-        self.update_color()
+        self._selected = False
+        self.setFixedSize(18, 18) # Slightly larger cells
         self.setToolTip(date_str)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_color()
+
+        # Add shadow effect for a modern look
+        self.shadow = QGraphicsDropShadowEffect(self)
+        self.shadow.setBlurRadius(5)
+        self.shadow.setXOffset(2)
+        self.shadow.setYOffset(2)
+        self.shadow.setColor(QColor(0, 0, 0, 100)) # Semi-transparent black
+        self.setGraphicsEffect(self.shadow)
+
+    _selected_changed = pyqtSignal() # New signal
+
+    @property
+    def selected(self):
+        return self._selected
+
+    @selected.setter
+    def selected(self, value):
+        if self._selected != value:
+            self._selected = value
+            self.update_color()
+            self._selected_changed.emit() # Emit signal on change
 
     def update_color(self):
-        color = "#2ea043" if self.selected else "#161b22"
-        self.setStyleSheet(f"background-color: {color}; border: 1px solid #30363d;")
+        color = "#2ea043" if self._selected else "#161b22"
+        self.setStyleSheet(f"background-color: {color}; border: 0.5px solid #30363d;")
 
     def mousePressEvent(self, event):
         self.selected = not self.selected
-        self.update_color()
+        super().mousePressEvent(event)
+
+
+class LivePreviewWidget(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(500, 100) # Adjust size for preview
+        self.preview_label = QLabel()
+        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.layout = QVBoxLayout(self)
+        self.layout.addWidget(self.preview_label)
+        self.update_preview([]) # Initialize with empty grid
+
+    def update_preview(self, selected_cells_dates):
+        # Create a QPixmap to draw on
+        pixmap = QPixmap(500, 100)
+        pixmap.fill(QColor("#0d1117")) # Background color
+        
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        cell_size = 8
+        spacing = 1
+        start_x = 10
+        start_y = 10
+
+        # Get the dates for the last year, similar to the main grid
+        all_dates = []
+        start_date = datetime.date.today() - datetime.timedelta(days=364)
+        while start_date.weekday() != 6:
+            start_date -= datetime.timedelta(days=1)
+
+        for col in range(53):
+            for row in range(7):
+                current_date = start_date + datetime.timedelta(days=col * 7 + row)
+                all_dates.append(current_date.strftime("%Y-%m-%d"))
+
+        # Draw the grid
+        for i, date_str in enumerate(all_dates):
+            row = i % 7
+            col = i // 7
+            
+            x = start_x + col * (cell_size + spacing)
+            y = start_y + row * (cell_size + spacing)
+
+            rect = QRect(x, y, cell_size, cell_size)
+            
+            if date_str in selected_cells_dates:
+                painter.fillRect(rect, QColor("#2ea043")) # Selected color
+            else:
+                painter.fillRect(rect, QColor("#161b22")) # Unselected color
+            painter.setPen(QColor("#30363d")) # Border color
+            painter.drawRect(rect)
+
+        painter.end()
+        self.preview_label.setPixmap(pixmap)
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Public Contribution Pro")
-        self.setMinimumSize(1000, 600)
-        self.setStyleSheet(DARK_STYLE)
+        self.setWindowTitle("Public Contribution Pro - Enterprise Edition")
+        self.setMinimumSize(1200, 700) # Larger window
+        self.setStyleSheet(ENTERPRISE_DARK_STYLE)
         
         self.cells = []
         self.init_ui()
@@ -194,8 +361,8 @@ class MainWindow(QMainWindow):
 
         # Header
         header = QLabel("Public Contribution Pro")
-        header.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
-        header.setStyleSheet("color: #58a6ff; margin-bottom: 10px;")
+        header.setObjectName("headerLabel")
+        header.setFont(QFont("Segoe UI", 24, QFont.Weight.Bold))
         main_layout.addWidget(header)
 
         # Tabs
@@ -214,7 +381,7 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         grid_container = QWidget()
         self.grid_layout = QGridLayout(grid_container)
-        self.grid_layout.setSpacing(3)
+        self.grid_layout.setSpacing(4) # Increased spacing
         
         # Generate Grid (52 weeks x 7 days)
         start_date = datetime.date.today() - datetime.timedelta(days=364)
@@ -229,6 +396,7 @@ class MainWindow(QMainWindow):
                 cell = GridCell(date_str)
                 self.grid_layout.addWidget(cell, row, col)
                 self.cells.append(cell)
+                cell._selected_changed.connect(self.update_live_preview)
 
         scroll.setWidget(grid_container)
         grid_layout.addWidget(scroll)
@@ -249,9 +417,9 @@ class MainWindow(QMainWindow):
         # Tab 2: Text to Pattern
         text_tab = QWidget()
         text_layout = QVBoxLayout(text_tab)
-        text_layout.addWidget(QLabel("Type text to render on the grid (experimental):"))
+        text_layout.addWidget(QLabel("Type text to render on the grid (A-Z, 0-9, limited characters):"))
         self.text_input_pattern = QLineEdit()
-        self.text_input_pattern.setPlaceholderText("Enter text (A-Z, 0-9)")
+        self.text_input_pattern.setPlaceholderText("Enter text (e.g., HI)")
         text_layout.addWidget(self.text_input_pattern)
         
         render_btn = QPushButton("Render Text to Grid")
@@ -260,7 +428,21 @@ class MainWindow(QMainWindow):
         text_layout.addStretch()
         tabs.addTab(text_tab, "Text to Pattern")
 
-        # Tab 3: Settings & Execution
+        # Tab 3: Live Preview
+        preview_tab = QWidget()
+        preview_layout = QVBoxLayout(preview_tab)
+        self.live_preview_widget = LivePreviewWidget()
+        preview_layout.addWidget(self.live_preview_widget)
+        tabs.addTab(preview_tab, "Live Preview")
+
+        # Tab 4: Pattern Library
+        pattern_library_tab = QWidget()
+        pattern_library_layout = QVBoxLayout(pattern_library_tab)
+        pattern_library_layout.addWidget(QLabel("Pattern Library (Coming Soon!)"))
+        pattern_library_layout.addStretch()
+        tabs.addTab(pattern_library_tab, "Pattern Library")
+
+        # Tab 5: Settings & Execution
         settings_tab = QWidget()
         settings_layout = QVBoxLayout(settings_tab)
 
@@ -281,6 +463,13 @@ class MainWindow(QMainWindow):
         self.commit_count.setValue(5)
         settings_layout.addWidget(self.commit_count)
 
+        # Smart Density Logic Toggle (New Enterprise Feature)
+        self.smart_density_checkbox = QPushButton("Enable Smart Density Logic (More realistic commits)")
+        self.smart_density_checkbox.setCheckable(True)
+        self.smart_density_checkbox.setChecked(True)
+        self.smart_density_checkbox.setStyleSheet("QPushButton { text-align: left; padding-left: 5px; } QPushButton:checked { background-color: #238636; border-color: #2ea043; } ")
+        settings_layout.addWidget(self.smart_density_checkbox)
+
         settings_layout.addStretch()
 
         self.run_btn = QPushButton("Start Generating Contributions")
@@ -294,32 +483,61 @@ class MainWindow(QMainWindow):
         self.status_label = QLabel("Ready")
         settings_layout.addWidget(self.status_label)
 
-        tabs.addTab(settings_tab, "Execution")
+        tabs.addTab(settings_tab, "Execution & Settings")
 
     def clear_grid(self):
         for cell in self.cells:
             cell.selected = False
-            cell.update_color()
+        self.update_live_preview()
 
     def random_pattern(self):
         for cell in self.cells:
             cell.selected = random.random() > 0.7
-            cell.update_color()
+        self.update_live_preview()
 
     def render_text(self):
         text = self.text_input_pattern.text().upper()
         if not text: return
         self.clear_grid()
         
-        # Very basic 3x5 font map for demo
+        # Basic 3x5 font map for demo (can be expanded)
         font = {
             'A': [(0,1), (0,2), (1,0), (1,3), (2,0), (2,1), (2,2), (2,3), (3,0), (3,3), (4,0), (4,3)],
             'B': [(0,0), (0,1), (0,2), (1,0), (1,3), (2,0), (2,1), (2,2), (3,0), (3,3), (4,0), (4,1), (4,2)],
             'C': [(0,1), (0,2), (1,0), (1,3), (2,0), (3,0), (3,3), (4,1), (4,2)],
+            'D': [(0,0), (0,1), (0,2), (1,0), (1,3), (2,0), (2,3), (3,0), (3,3), (4,0), (4,1), (4,2)],
+            'E': [(0,0), (0,1), (0,2), (0,3), (1,0), (2,0), (2,1), (2,2), (2,3), (3,0), (4,0), (4,1), (4,2), (4,3)],
+            'F': [(0,0), (0,1), (0,2), (0,3), (1,0), (2,0), (2,1), (2,2), (3,0), (4,0)],
+            'G': [(0,1), (0,2), (1,0), (1,3), (2,0), (2,2), (2,3), (3,0), (3,3), (4,1), (4,2)],
             'H': [(0,0), (0,3), (1,0), (1,3), (2,0), (2,1), (2,2), (2,3), (3,0), (3,3), (4,0), (4,3)],
             'I': [(0,0), (0,1), (0,2), (1,1), (2,1), (3,1), (4,0), (4,1), (4,2)],
+            'J': [(0,0), (0,1), (0,2), (1,2), (2,2), (3,0), (3,2), (4,1)],
+            'K': [(0,0), (0,3), (1,0), (1,2), (2,0), (2,1), (3,0), (3,2), (4,0), (4,3)],
             'L': [(0,0), (1,0), (2,0), (3,0), (4,0), (4,1), (4,2), (4,3)],
+            'M': [(0,0), (0,1), (0,2), (0,3), (1,0), (1,1), (1,3), (2,0), (2,2), (2,3), (3,0), (3,3), (4,0), (4,3)],
+            'N': [(0,0), (0,1), (0,2), (0,3), (1,0), (1,1), (1,3), (2,0), (2,2), (2,3), (3,0), (3,3), (4,0), (4,3)],
             'O': [(0,1), (0,2), (1,0), (1,3), (2,0), (2,3), (3,0), (3,3), (4,1), (4,2)],
+            'P': [(0,0), (0,1), (0,2), (1,0), (1,3), (2,0), (2,1), (2,2), (3,0), (4,0)],
+            'Q': [(0,1), (0,2), (1,0), (1,3), (2,0), (2,3), (3,0), (3,2), (3,3), (4,1), (4,3)],
+            'R': [(0,0), (0,1), (0,2), (1,0), (1,3), (2,0), (2,1), (2,2), (3,0), (3,3), (4,0), (4,3)],
+            'S': [(0,1), (0,2), (0,3), (1,0), (2,1), (2,2), (3,3), (4,0), (4,1), (4,2)],
+            'T': [(0,0), (0,1), (0,2), (0,3), (1,1), (2,1), (3,1), (4,1)],
+            'U': [(0,0), (0,3), (1,0), (1,3), (2,0), (2,3), (3,0), (3,3), (4,1), (4,2)],
+            'V': [(0,0), (0,3), (1,0), (1,3), (2,0), (2,3), (3,1), (3,2), (4,1)],
+            'W': [(0,0), (0,3), (1,0), (1,3), (2,0), (2,2), (2,3), (3,0), (3,1), (3,3), (4,0), (4,3)],
+            'X': [(0,0), (0,3), (1,1), (1,2), (2,1), (2,2), (3,0), (3,3), (4,0), (4,3)],
+            'Y': [(0,0), (0,3), (1,1), (1,2), (2,1), (3,1), (4,1)],
+            'Z': [(0,0), (0,1), (0,2), (0,3), (1,3), (2,2), (3,1), (4,0), (4,1), (4,2), (4,3)],
+            '0': [(0,1), (0,2), (1,0), (1,3), (2,0), (2,3), (3,0), (3,3), (4,1), (4,2)],
+            '1': [(0,1), (1,1), (2,1), (3,1), (4,1)],
+            '2': [(0,1), (0,2), (1,0), (1,3), (2,1), (2,2), (3,0), (4,0), (4,1), (4,2), (4,3)],
+            '3': [(0,0), (0,1), (0,2), (1,3), (2,1), (2,2), (3,3), (4,0), (4,1), (4,2)],
+            '4': [(0,0), (0,2), (1,0), (1,2), (2,0), (2,1), (2,2), (2,3), (3,2), (4,2)],
+            '5': [(0,0), (0,1), (0,2), (0,3), (1,0), (2,0), (2,1), (2,2), (3,3), (4,0), (4,1), (4,2)],
+            '6': [(0,1), (0,2), (1,0), (2,0), (2,1), (2,2), (3,0), (3,3), (4,1), (4,2)],
+            '7': [(0,0), (0,1), (0,2), (0,3), (1,3), (2,2), (3,1), (4,0)],
+            '8': [(0,1), (0,2), (1,0), (1,3), (2,1), (2,2), (3,0), (3,3), (4,1), (4,2)],
+            '9': [(0,1), (0,2), (1,0), (1,3), (2,1), (2,2), (2,3), (3,3), (4,1), (4,2)],
         }
         
         offset = 2
@@ -328,13 +546,39 @@ class MainWindow(QMainWindow):
                 pixels = font[char]
                 for r, c in pixels:
                     # Map to grid: r is row (0-6), c is column
-                    idx = (offset + c) * 7 + (r + 1)
-                    if idx < len(self.cells):
-                        self.cells[idx].selected = True
-                        self.cells[idx].update_color()
+                    # Need to ensure the index is within bounds of the grid cells
+                    # The grid has 7 rows (for days of week) and 53 columns (for weeks)
+                    # Each character is 5 cells wide (3 for char, 1 for space, 1 for next char start)
+                    # So, the column for the cell would be 'offset + c'
+                    # The row for the cell would be 'r'
+                    
+                    # Calculate the linear index for the cell
+                    # Grid cells are stored row by row, then column by column in self.cells
+                    # So, to get the cell at (row, col) in the grid, the index is row + col * 7
+                    
+                    # Let's adjust the mapping for the grid layout
+                    # The grid layout adds cells row by row, then column by column.
+                    # So, cell at (row, col) is at index (col * 7 + row)
+                    
+                    grid_col = offset + c
+                    grid_row = r
+                    
+                    if 0 <= grid_row < 7 and 0 <= grid_col < 53:
+                        idx = grid_row + grid_col * 7
+                        if idx < len(self.cells):
+                            self.cells[idx].selected = True
                 offset += 5 # Space between letters
             else:
                 offset += 2 # Space for unknown char
+        self.update_live_preview()
+
+    def update_live_preview(self):
+        # This is a placeholder. In a real implementation, you'd render a small image
+        # of the grid based on selected cells and display it in live_preview_widget.
+        # For now, we'll just update the text.
+        selected_count = sum(1 for cell in self.cells if cell.selected)
+        selected_dates = [cell.date_str for cell in self.cells if cell.selected]
+        self.live_preview_widget.update_preview(selected_dates)
 
     def start_process(self):
         token = self.token_input.text()
@@ -350,7 +594,9 @@ class MainWindow(QMainWindow):
             return
 
         self.run_btn.setEnabled(False)
-        self.worker = CommitWorker(token, repo, selected_dates, self.commit_count.value())
+        self.worker = CommitWorker(token, repo, selected_dates, 
+                                   self.commit_count.value(), 
+                                   self.smart_density_checkbox.isChecked())
         self.worker.progress.connect(self.progress_bar.setValue)
         self.worker.status.connect(self.status_label.setText)
         self.worker.finished.connect(self.on_finished)
