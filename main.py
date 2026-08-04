@@ -438,7 +438,26 @@ class MainWindow(QMainWindow):
         # Tab 4: Pattern Library
         pattern_library_tab = QWidget()
         pattern_library_layout = QVBoxLayout(pattern_library_tab)
-        pattern_library_layout.addWidget(QLabel("Pattern Library (Coming Soon!)"))
+        pattern_library_layout.addWidget(QLabel("Select a pre-defined pattern to apply to the grid:"))
+        
+        patterns_grid = QGridLayout()
+        heart_btn = QPushButton("Heart Shape ❤️")
+        heart_btn.clicked.connect(lambda: self.apply_pattern("HEART"))
+        patterns_grid.addWidget(heart_btn, 0, 0)
+        
+        logo_btn = QPushButton("GitHub Logo 🐙")
+        logo_btn.clicked.connect(lambda: self.apply_pattern("LOGO"))
+        patterns_grid.addWidget(logo_btn, 0, 1)
+
+        wave_btn = QPushButton("Sine Wave 🌊")
+        wave_btn.clicked.connect(lambda: self.apply_pattern("WAVE"))
+        patterns_grid.addWidget(wave_btn, 1, 0)
+
+        border_btn = QPushButton("Frame Border 🖼️")
+        border_btn.clicked.connect(lambda: self.apply_pattern("BORDER"))
+        patterns_grid.addWidget(border_btn, 1, 1)
+
+        pattern_library_layout.addLayout(patterns_grid)
         pattern_library_layout.addStretch()
         tabs.addTab(pattern_library_tab, "Pattern Library")
 
@@ -493,6 +512,36 @@ class MainWindow(QMainWindow):
     def random_pattern(self):
         for cell in self.cells:
             cell.selected = random.random() > 0.7
+        self.update_live_preview()
+
+    def apply_pattern(self, pattern_type):
+        self.clear_grid()
+        if pattern_type == "HEART":
+            # Heart shape coordinates (relative)
+            heart = [(1,2), (1,3), (2,1), (2,4), (3,1), (3,5), (4,2), (4,6), (5,3), (5,5), (6,4)]
+            # Adjust to center
+            for r, c in heart:
+                idx = (20 + c) * 7 + (r)
+                if idx < len(self.cells): self.cells[idx].selected = True
+        elif pattern_type == "LOGO":
+            # Simple 3x3 block as logo placeholder
+            for r in range(2, 5):
+                for c in range(25, 28):
+                    idx = c * 7 + r
+                    if idx < len(self.cells): self.cells[idx].selected = True
+        elif pattern_type == "WAVE":
+            import math
+            for c in range(53):
+                r = int(3 + 2 * math.sin(c * 0.5))
+                idx = c * 7 + r
+                if idx < len(self.cells): self.cells[idx].selected = True
+        elif pattern_type == "BORDER":
+            for c in range(53):
+                self.cells[c * 7 + 0].selected = True
+                self.cells[c * 7 + 6].selected = True
+            for r in range(7):
+                self.cells[0 * 7 + r].selected = True
+                self.cells[52 * 7 + r].selected = True
         self.update_live_preview()
 
     def render_text(self):
