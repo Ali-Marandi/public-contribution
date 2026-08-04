@@ -3,38 +3,99 @@ import os
 import datetime
 import random
 import subprocess
+import json
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
                              QPushButton, QLabel, QLineEdit, QGridLayout, QFrame, 
                              QProgressBar, QScrollArea, QMessageBox, QTabWidget, QSpinBox, 
-                             QGraphicsDropShadowEffect)
+                             QGraphicsDropShadowEffect, QFileDialog)
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize, QPropertyAnimation, QEasingCurve, QRect
 from PyQt6.QtGui import QColor, QPalette, QFont, QIcon, QPixmap, QPainter, QPixmap
 
 # --- Stylesheet (Enhanced for Enterprise) ---
-ENTERPRISE_DARK_STYLE = """
+ULTRA_GLASS_STYLE = """
 QMainWindow {
-    background-color: #0d1117;
+    background-color: #010409;
 }
 QWidget {
-    background-color: #0d1117;
-    color: #c9d1d9;
-    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background-color: transparent;
+    color: #e6edf3;
+    font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
     font-size: 14px;
 }
 QPushButton {
-    background-color: #21262d;
-    border: 1px solid #30363d;
-    border-radius: 8px;
-    padding: 10px 20px;
-    color: #c9d1d9;
-    font-weight: 500;
-    transition: all 0.2s ease-in-out;
+    background-color: rgba(33, 38, 45, 0.7);
+    border: 1px solid rgba(48, 54, 61, 0.8);
+    border-radius: 12px;
+    padding: 12px 24px;
+    color: #e6edf3;
+    font-weight: 600;
+    backdrop-filter: blur(10px);
 }
 QPushButton:hover {
-    background-color: #30363d;
-    border-color: #8b949e;
-    transform: scale(1.02);
+    background-color: rgba(48, 54, 61, 0.9);
+    border-color: #58a6ff;
+    transform: translateY(-1px);
 }
+QPushButton#primaryButton {
+    background: linear-gradient(135deg, #238636 0%, #2ea043 100%);
+    background-color: #238636;
+    border: none;
+    color: #ffffff;
+    box-shadow: 0 4px 15px rgba(35, 134, 54, 0.4);
+}
+QPushButton#primaryButton:hover {
+    background-color: #2ea043;
+    box-shadow: 0 6px 20px rgba(46, 160, 67, 0.5);
+}
+QLineEdit {
+    background-color: rgba(13, 17, 23, 0.8);
+    border: 1px solid rgba(48, 54, 61, 0.8);
+    border-radius: 10px;
+    padding: 10px;
+    color: #e6edf3;
+    backdrop-filter: blur(5px);
+}
+QProgressBar {
+    border: 1px solid rgba(48, 54, 61, 0.8);
+    border-radius: 10px;
+    text-align: center;
+    background-color: rgba(22, 27, 34, 0.6);
+    height: 24px;
+}
+QProgressBar::chunk {
+    background: linear-gradient(90deg, #238636, #39d353);
+    border-radius: 9px;
+}
+QFrame#gridCell {
+    border-radius: 4px;
+    background-color: rgba(22, 27, 34, 0.8);
+    border: 1px solid rgba(48, 54, 61, 0.5);
+}
+QFrame#gridCell:hover {
+    border: 1.5px solid #58a6ff;
+    background-color: rgba(48, 54, 61, 0.9);
+}
+QTabWidget::pane {
+    border: 1px solid rgba(48, 54, 61, 0.8);
+    border-radius: 15px;
+    background-color: rgba(13, 17, 23, 0.4);
+}
+QTabBar::tab {
+    background: rgba(22, 27, 34, 0.6);
+    border: 1px solid rgba(48, 54, 61, 0.8);
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    padding: 12px 20px;
+    color: #8b949e;
+    margin-right: 4px;
+}
+QTabBar::tab:selected {
+    background: rgba(13, 17, 23, 0.8);
+    border-bottom-color: transparent;
+    color: #58a6ff;
+    font-weight: bold;
+}
+"""
 QPushButton:pressed {
     background-color: #161b22;
     border-color: #58a6ff;
@@ -165,6 +226,14 @@ class CommitWorker(QThread):
             
             # Use token in URL
             auth_url = self.repo_url.replace("https://", f"https://{self.token}@")
+            
+            # Generate Cloud Plan for future automation
+            cloud_plan = {}
+            for date_str in self.selected_dates:
+                cloud_plan[date_str] = self.commits_per_day
+
+            with open("contribution_plan.json", "w") as f:
+                json.dump(cloud_plan, f, indent=4)
             
             with open("contribution.txt", "a") as f:
                 f.write("Project initialized\n")
@@ -349,7 +418,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Public Contribution Pro - Enterprise Edition")
         self.setMinimumSize(1200, 700) # Larger window
-        self.setStyleSheet(ENTERPRISE_DARK_STYLE)
+        self.setStyleSheet(ULTRA_GLASS_STYLE)
         
         self.cells = []
         self.init_ui()
@@ -461,7 +530,49 @@ class MainWindow(QMainWindow):
         pattern_library_layout.addStretch()
         tabs.addTab(pattern_library_tab, "Pattern Library")
 
-        # Tab 5: Settings & Execution
+        # Tab 5: Image to Commit (Ultra Feature)
+        image_tab = QWidget()
+        image_layout = QVBoxLayout(image_tab)
+        image_layout.addWidget(QLabel("Upload an image to convert into a contribution pattern:"))
+        
+        self.image_path_label = QLabel("No image selected")
+        image_layout.addWidget(self.image_path_label)
+        
+        upload_btn = QPushButton("Select Image (JPG/PNG)")
+        upload_btn.clicked.connect(self.select_image)
+        image_layout.addWidget(upload_btn)
+        
+        process_btn = QPushButton("Convert Image to Grid")
+        process_btn.setObjectName("primaryButton")
+        process_btn.clicked.connect(self.convert_image_to_grid)
+        image_layout.addWidget(process_btn)
+        
+        image_layout.addStretch()
+        tabs.addTab(image_tab, "Image to Commit")
+
+        # Tab 6: AI Designer (Ultra Feature)
+        ai_tab = QWidget()
+        ai_layout = QVBoxLayout(ai_tab)
+        ai_layout.addWidget(QLabel("AI-Powered Pattern Architect (Powered by GPT-4):"))
+        
+        self.ai_prompt_input = QLineEdit()
+        self.ai_prompt_input.setPlaceholderText("Describe a pattern (e.g., 'A cat', 'Mountain range', 'Space Invader')")
+        ai_layout.addWidget(self.ai_prompt_input)
+        
+        self.openai_key_input = QLineEdit()
+        self.openai_key_input.setPlaceholderText("Enter OpenAI API Key")
+        self.openai_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        ai_layout.addWidget(self.openai_key_input)
+        
+        ai_gen_btn = QPushButton("Generate with AI 🧠")
+        ai_gen_btn.setObjectName("primaryButton")
+        ai_gen_btn.clicked.connect(self.generate_with_ai)
+        ai_layout.addWidget(ai_gen_btn)
+        
+        ai_layout.addStretch()
+        tabs.addTab(ai_tab, "AI Designer")
+
+        # Tab 7: Settings & Execution
         settings_tab = QWidget()
         settings_layout = QVBoxLayout(settings_tab)
 
@@ -543,6 +654,63 @@ class MainWindow(QMainWindow):
                 self.cells[0 * 7 + r].selected = True
                 self.cells[52 * 7 + r].selected = True
         self.update_live_preview()
+
+    def select_image(self):
+        file_path, _ = QFileDialog.getOpenFileName(self, "Select Image", "", "Image Files (*.jpg *.png *.jpeg)")
+        if file_path:
+            self.image_path_label.setText(file_path)
+            self.selected_image_path = file_path
+
+    def convert_image_to_grid(self):
+        if not hasattr(self, 'selected_image_path'):
+            QMessageBox.warning(self, "Error", "Please select an image first.")
+            return
+            
+        from image_processor import ImageToContribution
+        processor = ImageToContribution()
+        grid = processor.process_image(self.selected_image_path)
+        
+        if grid is not None:
+            self.clear_grid()
+            for row in range(7):
+                for col in range(53):
+                    if grid[row, col] > 0:
+                        idx = row + col * 7
+                        if idx < len(self.cells):
+                            self.cells[idx].selected = True
+            self.update_live_preview()
+            QMessageBox.information(self, "Success", "Image converted to grid successfully!")
+        else:
+            QMessageBox.critical(self, "Error", "Failed to process image.")
+
+    def generate_with_ai(self):
+        prompt = self.ai_prompt_input.text()
+        api_key = self.openai_key_input.text()
+        
+        if not prompt or not api_key:
+            QMessageBox.warning(self, "Error", "Please provide both a prompt and an OpenAI API Key.")
+            return
+            
+        self.status_label.setText("AI is thinking...")
+        from ai_architect import AIArchitect
+        architect = AIArchitect(api_key)
+        grid = architect.generate_pattern(prompt)
+        
+        if grid:
+            self.clear_grid()
+            # The AI returns a 7x53 grid
+            for r in range(min(len(grid), 7)):
+                for c in range(min(len(grid[r]), 53)):
+                    if grid[r][c] == 1:
+                        idx = r + c * 7
+                        if idx < len(self.cells):
+                            self.cells[idx].selected = True
+            self.update_live_preview()
+            self.status_label.setText("AI pattern generated!")
+            QMessageBox.information(self, "Success", "AI has designed your pattern!")
+        else:
+            self.status_label.setText("AI generation failed.")
+            QMessageBox.critical(self, "Error", "AI failed to generate a pattern. Check your API key or prompt.")
 
     def render_text(self):
         text = self.text_input_pattern.text().upper()
